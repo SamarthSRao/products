@@ -150,14 +150,65 @@ def parse_type(name_rest: str, raw: dict, annotation: str = "") -> str:
     return ""
 
 
-def parse_domain(raw: dict) -> tuple[str, str]:
-    line = first_field(raw, FIELD_MAP["domain_line"])
+_CANON_DOMAINS = {
+    "slms": "SLMs",
+    "rl": "Reinforcement Learning",
+    "reinforcement learning": "Reinforcement Learning",
+    "napkin math": "Napkin Math",
+    "distributed systems": "Distributed Systems",
+    "operating systems": "Operating Systems",
+    "data structures": "Data Structures",
+    "doom emacs": "Doom Emacs",
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL",
+    "javascript": "JavaScript",
+}
+
+
+def split_domain_line(line: str) -> tuple[str, str]:
+    """Pull 'Domain' and an optional 'grows from' rest out of a Domain field."""
+    line = (line or "").strip()
     if not line:
         return "", ""
     m = DOMAIN_SPLIT.match(line)
     if m:
         return m.group("domain").strip(), m.group("rest").strip()
-    return line.strip(), ""
+    m = re.match(
+        r"^(?P<domain>.+?)\s*[\(—–-]\s*(?:grows from:?\s*)?(?P<rest>.*)$",
+        line,
+        re.I,
+    )
+    if m:
+        domain = m.group("domain").strip()
+        rest = m.group("rest").strip().rstrip(")")
+        # If this ate a short qualifier like "(accessibility)", keep it on the domain
+        # when it is not a grows-from clause.
+        if re.search(r"grows from|today's|article|paper|productises", line, re.I):
+            return domain, rest
+    return line, ""
+
+
+def canonical_domain(domain: str) -> str:
+    """Display/group name. Does not rewrite the store."""
+    if not domain:
+        return "Unspecified"
+    domain, _ = split_domain_line(domain)
+    domain = re.sub(r"\s+", " ", domain).strip()
+    key = domain.lower()
+    if key in _CANON_DOMAINS:
+        return _CANON_DOMAINS[key]
+    # Title-case ordinary single-word domains (frontend, go, ...)
+    if domain.islower() or domain.istitle():
+        return domain[:1].upper() + domain[1:]
+    return domain
+
+
+def parse_domain(raw: dict) -> tuple[str, str]:
+    line = first_field(raw, FIELD_MAP["domain_line"])
+    if not line:
+        return "", ""
+    domain, rest = split_domain_line(line)
+    return canonical_domain(domain) if domain else "", rest
 
 
 def parse_drop(path: Path) -> list[dict]:
@@ -439,10 +490,11 @@ def tags(p: dict) -> str:
     ]
     if p.get("type"):
         bits.append(f'<span class="tag">{html.escape(type_label(p["type"]))}</span>')
-    if p.get("domain"):
+    domain = canonical_domain(p.get("domain") or "") if p.get("domain") else ""
+    if domain and domain != "Unspecified":
         bits.append(
-            f'<span class="tag"><a href="domain-{html.escape(slugify(p["domain"]))}.html">'
-            f'{html.escape(p["domain"])}</a></span>'
+            f'<span class="tag"><a href="domain-{html.escape(slugify(domain))}.html">'
+            f'{html.escape(domain)}</a></span>'
         )
     if p.get("date"):
         bits.append(f'<span class="tag">{html.escape(p["date"])}</span>')
@@ -669,7 +721,7 @@ def render_site(store: dict, out: Path) -> dict:
         by_status.setdefault(p.get("status") or "idea", []).append(p)
         t = p.get("type") or "unspecified"
         by_type.setdefault(t, []).append(p)
-        d = p.get("domain") or "Unspecified"
+        d = canonical_domain(p.get("domain") or "")
         by_domain.setdefault(d, []).append(p)
 
     # index
@@ -711,7 +763,8 @@ def render_site(store: dict, out: Path) -> dict:
     ]
     for p in items:
         typ = f' · Type {html.escape(p["type"])}' if p.get("type") else ""
-        dom = f' · {html.escape(p["domain"])}' if p.get("domain") else ""
+        dname = canonical_domain(p.get("domain") or "") if p.get("domain") else ""
+        dom = f' · {html.escape(dname)}' if dname and dname != "Unspecified" else ""
         cat.append(
             f'<li><a href="p-{html.escape(p["slug"])}.html">{html.escape(p["name"])}</a>'
             f'<small> · {html.escape(p.get("date") or "")}{dom}{typ} · {html.escape(status_label(p.get("status") or "idea"))}</small></li>'
