@@ -36,6 +36,9 @@ case "${1-}" in
 esac
 
 "${PY[@]}" build --out "$SITE"
+# README Update (71): left dock with links to all sites (tools/site_chrome.py lives in the learning workspace; idempotent)
+CHROME="${SITE_CHROME:-/workspace/learning/tools/site_chrome.py}"
+if [ -f "$CHROME" ]; then python3 "$CHROME" --site "$SITE" --name products; fi
 
 if ! gh auth status >/dev/null 2>&1; then
   echo "gh not authenticated; built locally only at $SITE"
