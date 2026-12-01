@@ -50,7 +50,7 @@ if [ ! -d .git ]; then
 fi
 touch .nojekyll
 # Keep generated HTML, the store, the bar, and the tools. Do not force-add junk.
-git add -A -- .gitignore .nojekyll README.md sources tools *.html
+git add -A
 if git diff --cached --quiet -I 'Updated '; then
   echo "no changes"
   exit 0
